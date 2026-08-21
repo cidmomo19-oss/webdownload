@@ -14,17 +14,25 @@ export default {
     const path = url.pathname;
     const config = getConfig(env);
 
-    const corsHeaders = {
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS, HEAD',
-      'Access-Control-Allow-Headers': '*',
+    const addCorsHeaders = (res) => {
+      const headers = new Headers(res.headers);
+      headers.set('Access-Control-Allow-Origin', '*');
+      headers.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, HEAD');
+      headers.set('Access-Control-Allow-Headers', '*');
+      headers.set('Access-Control-Expose-Headers', '*');
+      headers.set('Cross-Origin-Resource-Policy', 'cross-origin');
+      headers.set('Timing-Allow-Origin', '*');
+      headers.delete('x-frame-options');
+      headers.delete('content-security-policy');
+      return new Response(res.body, {
+        status: res.status,
+        statusText: res.statusText,
+        headers
+      });
     };
 
     if (request.method === 'OPTIONS') {
-      return new Response(null, {
-        status: 204,
-        headers: corsHeaders
-      });
+      return addCorsHeaders(new Response(null, { status: 204 }));
     }
 
     // ---------------------------------------------------------
@@ -174,21 +182,21 @@ export default {
     // a. Cek Cache CDN Cloudflare
     let response = await cache.match(cacheKey);
     if (response) {
-      return response; // Return dari CDN Cache (0 Request ke D1!)
+      return addCorsHeaders(response); // Return dari CDN Cache dengan CORS & CORP Headers!
     }
 
     // b. Query ke D1 kalau Cache Kosong
     const slug = decodeURIComponent(path.substring(1));
     const record = await env.DB.prepare("SELECT encrypted_url FROM images WHERE slug = ?").bind(slug).first();
 
-    if (!record) return new Response('Gambar tidak ditemukan', { status: 404 });
+    if (!record) return addCorsHeaders(new Response('Gambar tidak ditemukan', { status: 404 }));
 
     // c. Dekripsi URL & Fetch Gambar Asli
     let originalUrl;
     try {
       originalUrl = await decrypt(record.encrypted_url, config.ENCRYPTION_KEY);
     } catch (e) {
-      return new Response('Gagal mendekripsi URL', { status: 500 });
+      return addCorsHeaders(new Response('Gagal mendekripsi URL', { status: 500 }));
     }
 
     const imageRequest = new Request(originalUrl, {
@@ -196,15 +204,14 @@ export default {
     });
 
     let imageResponse = await fetch(imageRequest);
-    if (!imageResponse.ok) return new Response('Gagal mengambil gambar dari server asal', { status: 502 });
+    if (!imageResponse.ok) return addCorsHeaders(new Response('Gagal mengambil gambar dari server asal', { status: 502 }));
 
-    // d. Buat Response Baru & Inject Cache-Control (1 Tahun) & CORS Headers
+    // d. Buat Response Baru & Inject Cache-Control (1 Tahun) & CORS/CORP Headers
     response = new Response(imageResponse.body, imageResponse);
     response.headers.set('Cache-Control', 'public, max-age=31536000, s-maxage=31536000, immutable');
-    response.headers.set('Access-Control-Allow-Origin', '*');
-    response.headers.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, HEAD');
-    response.headers.set('Access-Control-Allow-Headers', '*');
     response.headers.delete('set-cookie');
+
+    response = addCorsHeaders(response);
 
     // e. Simpan ke Cache Cloudflare
     ctx.waitUntil(cache.put(cacheKey, response.clone()));

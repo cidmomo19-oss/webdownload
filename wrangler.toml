@@ -1,0 +1,8 @@
+name = "proxy-gambar"
+main = "src/index.js"
+compatibility_date = "2024-01-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "db-proxy-gambar"
+database_id = "168448a7-9442-48dd-88e2-2516e676f896"

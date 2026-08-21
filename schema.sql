@@ -1,0 +1,6 @@
+CREATE TABLE IF NOT EXISTS images (
+  slug TEXT PRIMARY KEY,
+  encrypted_url TEXT NOT NULL,
+  folder_name TEXT,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
